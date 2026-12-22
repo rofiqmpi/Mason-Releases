@@ -1,2 +1,6 @@
 # Mason-Releases
-Mason downloads
+
+Mason downloads.
+
+This repository is for Mason release files only. It does not contain source code.
+
