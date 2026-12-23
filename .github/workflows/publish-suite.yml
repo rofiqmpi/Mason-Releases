@@ -31,7 +31,7 @@ jobs:
           apps=json.loads(get('https://raw.githubusercontent.com/rofiqmpi/Mason/main/.github/apps.json'))['apps']
           man=json.loads(get('https://raw.githubusercontent.com/rofiqmpi/Mason/main/launcher/manifest.json'))
           def info(name,exe=None):
-              a=assets[name]; d={'url':BASE+name,'sizeBytes':a['size'],'sha256':(a.get('digest') or '').replace('sha256:','')}
+              a=assets[name]; d={'url':BASE+name.replace('suite-v1.0.0-staging','1.2.1'),'sizeBytes':a['size'],'sha256':(a.get('digest') or '').replace('sha256:','')}
               if exe: d['exe']=exe
               return d
           missing=[]; files=[]; byid={a['id']:a for a in man.get('apps',[])}; newapps=[]
@@ -47,7 +47,7 @@ jobs:
               for pat in [f'{name}-1.0.0-linux-x86_64.tar.gz',f'{name}-1.0.0-linux-x86_64.deb',f'{name}-1.0.0-linux-x86_64.rpm',f'{name}-1.0.0-macos-universal.zip']:
                   if pat in assets: files.append(pat)
           man['apps']=newapps
-          lfiles=sorted(n for n in assets if n.startswith('Mason-') and '1.2.1' in n)
+          lfiles=sorted(n for n in assets if n.startswith('Mason-') and ('1.2.1' in n or 'suite-v1.0.0-staging' in n))
           print('launcher files',lfiles); files+=lfiles
           setup='Mason-Setup-1.2.1.exe'
           if setup not in assets: missing.append(setup)
@@ -71,11 +71,11 @@ jobs:
           import json, subprocess, urllib.request, os
           files=json.load(open('files.json'))
           for n in files:
-              print('transfer',n,flush=True)
+              dst=n.replace('suite-v1.0.0-staging','1.2.1'); print('transfer',n,'->',dst,flush=True)
               url='https://github.com/rofiqmpi/Mason/releases/download/suite-v1.0.0-staging/'+n
-              subprocess.run(['curl','-fsSL',url,'-o',n],check=True)
-              subprocess.run(['gh','release','upload','v1.0.0',n,'--clobber'],check=True)
-              os.remove(n)
+              subprocess.run(['curl','-fsSL',url,'-o',dst],check=True)
+              subprocess.run(['gh','release','upload','v1.0.0',dst,'--clobber'],check=True)
+              os.remove(dst)
           PY
           gh release upload v1.0.0 manifest.json SHA256SUMS.txt --clobber
           gh release view v1.0.0 --json tagName,name,assets --jq '{tag:.tagName,name:.name,assets:(.assets|length)}'
