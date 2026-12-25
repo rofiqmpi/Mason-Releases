@@ -1,0 +1,34 @@
+{
+  "exclude": [
+    "figcraft-1.0.0-linux-x86_64.AppImage",
+    "figcraft-1.0.0-linux-x86_64.deb",
+    "figcraft-1.0.0-linux-x86_64.rpm",
+    "figcraft-1.0.0-linux-x86_64.tar.gz",
+    "vectorcraft-1.0.0-macos-universal.dmg",
+    "vectorcraft-cli-1.0.0-macos-universal.zip"
+  ],
+  "rename": {
+    "deckmason-1.0.0-freebsd-x86_64.tar.gz": "DeckMason-1.0.0-freebsd-x86_64.tar.gz",
+    "masonstudio-0.42.1-linux-x86_64.AppImage": "MasonStudio-1.0.0-linux-x86_64.AppImage",
+    "masonstudio-0.42.1-linux-x86_64.deb": "MasonStudio-1.0.0-linux-x86_64.deb",
+    "masonstudio-0.42.1-linux-x86_64.rpm": "MasonStudio-1.0.0-linux-x86_64.rpm",
+    "masonstudio-0.42.1-linux-x86_64.tar.gz": "MasonStudio-1.0.0-linux-x86_64.tar.gz",
+    "Mason.Studio-0.1.0-win64.zip": "MasonStudio-1.0.0-win64.zip",
+    "Mason.Studio-native-0.1.0-macos-universal.dmg": "MasonStudio-1.0.0-macos-universal.dmg",
+    "Mason-Launcher-suite-v1.0.0-staging-ios.ipa": "Mason-Launcher-1.2.1-ios.ipa",
+    "Mason-Launcher-suite-v1.0.0-staging-linux.AppImage": "Mason-Launcher-1.2.1-linux.AppImage",
+    "Mason-Launcher-suite-v1.0.0-staging-linux.deb": "Mason-Launcher-1.2.1-linux.deb",
+    "Mason-Launcher-suite-v1.0.0-staging-linux.rpm": "Mason-Launcher-1.2.1-linux.rpm"
+  },
+  "finalCount": 150,
+  "launcherAssets": [
+    "Mason-Launcher-1.2.1-android.apk",
+    "Mason-Launcher-1.2.1-ios.ipa",
+    "Mason-Launcher-1.2.1-linux.AppImage",
+    "Mason-Launcher-1.2.1-linux.deb",
+    "Mason-Launcher-1.2.1-linux.rpm",
+    "Mason-Launcher-1.2.1-macos.dmg",
+    "Mason-Launcher-1.2.1-win64.zip",
+    "Mason-Setup-1.2.1.exe"
+  ]
+}
