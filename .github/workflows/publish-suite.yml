@@ -1,4 +1,7 @@
-name: Publish Mason suite v1.0.0
+name: Publish Mason suite v1.0.0 from staging
+# Lives in rofiqmpi/Mason-Releases (its GITHUB_TOKEN writes its own releases;
+# staging assets in rofiqmpi/Mason suite-v1.0.0-staging are public downloads).
+# Inputs committed beside it: publish-mapping.json, manifest.json
 on:
   workflow_dispatch:
 permissions:
@@ -10,90 +13,61 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - name: Build manifest from staging metadata and transfer files one by one
+      - name: Copy assets (streaming, verify win64 exe names)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          gh release view v1.0.0 --repo rofiqmpi/Mason-Releases >/dev/null 2>&1 || \
+            gh release create v1.0.0 --repo rofiqmpi/Mason-Releases --title "Mason suite v1.0.0" --notes "Mason 18 apps for Windows, macOS, Linux, Web and FreeBSD (17 apps)."
+          gh release view launcher-v1.2.1 --repo rofiqmpi/Mason-Releases >/dev/null 2>&1 || \
+            gh release create launcher-v1.2.1 --repo rofiqmpi/Mason-Releases --title "Mason Launcher 1.2.1" --notes "Mason Launcher 1.2.1 and Mason-Setup."
           python3 - <<'PY'
-          import json, subprocess, urllib.request, os
-          from pathlib import Path
-          from datetime import datetime, timezone
-          BASE='https://github.com/rofiqmpi/Mason-Releases/releases/download/v1.0.0/'
-          def get(u):
-              req=urllib.request.Request(u,headers={'User-Agent':'mason-suite','Accept':'application/vnd.github+json'})
-              return urllib.request.urlopen(req).read()
-          rel=json.loads(get('https://api.github.com/repos/rofiqmpi/Mason/releases/tags/suite-v1.0.0-staging'))
-          assets={a['name']:a for a in rel['assets']}
-          print(len(assets),'staging assets')
-          for n in sorted(assets): print(n,assets[n]['size'],assets[n].get('digest'))
-          apps=json.loads(get('https://raw.githubusercontent.com/rofiqmpi/Mason/main/.github/apps.json'))['apps']
-          man=json.loads(get('https://raw.githubusercontent.com/rofiqmpi/Mason/main/launcher/manifest.json'))
-          def info(name,exe=None):
-              a=assets[name]; d={'url':BASE+name.replace('suite-v1.0.0-staging','1.2.1'),'sizeBytes':a['size'],'sha256':(a.get('digest') or '').replace('sha256:','')}
-              if exe: d['exe']=exe
-              return d
-          missing=[]; files=[]; byid={a['id']:a for a in man.get('apps',[])}; newapps=[]
-          for app in apps:
-              aid=app['id']; name=app['name']
-              e=dict(byid.get(aid,{'id':aid,'name':name}))
-              e.update({'id':aid,'name':name,'appId':app.get('appId'),'version':'1.0.0','status':'available'})
-              plats={}; oldwin=(e.get('platforms') or {}).get('win64') or {}
-              for key,fn,exe in [('win64',f'{name}-1.0.0-win64.zip',oldwin.get('exe') or f'{name}.exe'),('linux',f'{name}-1.0.0-linux-x86_64.AppImage',f'{name}-1.0.0-linux-x86_64.AppImage'),('macos',f'{name}-1.0.0-macos-universal.dmg',f'{name}.app')]:
-                  if fn in assets: plats[key]=info(fn,exe); files.append(fn)
-                  else: missing.append(fn)
-              e['platforms']=plats; e['releaseNotes']='Mason suite v1.0.0'; newapps.append(e)
-              for pat in [f'{name}-1.0.0-linux-x86_64.tar.gz',f'{name}-1.0.0-linux-x86_64.deb',f'{name}-1.0.0-linux-x86_64.rpm',f'{name}-1.0.0-macos-universal.zip']:
-                  if pat in assets: files.append(pat)
-          man['apps']=newapps
-          lfiles=sorted(n for n in assets if n.startswith('Mason-') and ('1.2.1' in n or 'suite-v1.0.0-staging' in n))
-          print('launcher files',lfiles); files+=lfiles
-          setup='Mason-Setup-1.2.1.exe'
-          if setup not in assets: missing.append(setup)
-          else:
-              li=info(setup); man['launcher']={'version':'1.2.1','url':li['url'],'sizeBytes':li['sizeBytes'],'sha256':li['sha256'],'minSupported':'1.0.0','appId':'mason.app.launcher','platforms':{n:info(n) for n in lfiles}}
-          for need in ('android','ios','linux','macos'):
-              if not any(need in n.lower() for n in lfiles): missing.append('launcher-'+need)
-          if missing: raise SystemExit('missing expected assets: '+', '.join(missing))
-          man['suiteVersion']='1.0.0'; man['generatedAt']=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-          Path('manifest.json').write_text(json.dumps(man,indent=2,ensure_ascii=False)+'\n')
-          sums=[f"{info(n)['sha256']}  {n}" for n in sorted(set(files))]
-          Path('SHA256SUMS.txt').write_text('\n'.join(sums)+'\n')
-          notes=['# Mason suite v1.0.0','','All 17 Mason apps + Mason Studio at version 1.0.0, Mason Launcher 1.2.1.','','APP_IDs: mason.app.<short> (e.g. mason.app.vector, mason.app.studio, mason.app.anything, mason.app.launcher).','Maintainer: Mason <rofiqmpi@users.noreply.github.com>','','Install via Mason Launcher, which reads manifest.json from this release.','SHA256SUMS.txt lists checksums for all files.','','Apps: '+', '.join(a['name'] for a in apps)]
-          Path('notes.md').write_text('\n'.join(notes)+'\n')
-          Path('files.json').write_text(json.dumps(sorted(set(files))))
-          print('manifest apps',len(newapps),'files',len(set(files)))
+          import json, subprocess, os, sys, zipfile
+          mapping=json.load(open('publish-mapping.json'))
+          manifest=json.load(open('manifest.json'))
+          exe_by_file={a['platforms']['win64']['url'].rsplit('/',1)[1]: a['platforms']['win64']['exe'] for a in manifest['apps']}
+          # staging inventory via public API (name -> download url, size, digest)
+          out=subprocess.check_output(['gh','api','repos/rofiqmpi/Mason/releases/tags/suite-v1.0.0-staging','--jq','.assets[] | [.name,.browser_download_url,(.size|tostring),(.digest//"")] | @tsv'],text=True)
+          assets={}
+          for line in out.splitlines():
+              n,u,s,d=line.split('\t'); assets[n]=(u,int(s),d)
+          exclude=set(mapping['exclude']); rename=mapping['rename']; launcher=set(mapping['launcherAssets'])
+          final={}
+          for name,(url,size,digest) in assets.items():
+              if name in exclude: continue
+              final[rename.get(name,name)]=(name,url,size,digest)
+          assert len(final)==mapping['finalCount']==150, len(final)
+          # existing target assets (idempotent rerun)
+          def existing(tag):
+              try:
+                  o=subprocess.check_output(['gh','api',f'repos/rofiqmpi/Mason-Releases/releases/tags/{tag}','--jq','.assets[].name'],text=True)
+                  return set(o.splitlines())
+              except subprocess.CalledProcessError:
+                  return set()
+          have={'v1.0.0':existing('v1.0.0'),'launcher-v1.2.1':existing('launcher-v1.2.1')}
+          for final_name in sorted(final):
+              src,url,size,digest=final[final_name]
+              tag='launcher-v1.2.1' if final_name in launcher else 'v1.0.0'
+              if final_name in have[tag]:
+                  print('skip existing',tag,final_name); continue
+              print('copy',src,'->',tag,final_name,size,flush=True)
+              subprocess.check_call(['curl','-fsSL',url,'-o',final_name])
+              assert os.path.getsize(final_name)==size, final_name
+              if final_name in exe_by_file:
+                  names=zipfile.ZipFile(final_name).namelist()
+                  basenames=[os.path.basename(n) for n in names]
+                  assert exe_by_file[final_name] in basenames, (final_name,exe_by_file[final_name],basenames[:20])
+              subprocess.check_call(['gh','release','upload',tag,final_name,'--repo','rofiqmpi/Mason-Releases'])
+              os.remove(final_name)
           PY
-          if gh release view v1.0.0 >/dev/null 2>&1; then echo exists; else gh release create v1.0.0 --title 'Mason suite v1.0.0' --notes-file notes.md; fi
-          gh release edit v1.0.0 --title 'Mason suite v1.0.0' --notes-file notes.md
-          python3 - <<'PY'
-          import json, subprocess, urllib.request, os
-          files=json.load(open('files.json'))
-          for n in files:
-              dst=n.replace('suite-v1.0.0-staging','1.2.1'); print('transfer',n,'->',dst,flush=True)
-              url='https://github.com/rofiqmpi/Mason/releases/download/suite-v1.0.0-staging/'+n
-              subprocess.run(['curl','-fsSL',url,'-o',dst],check=True)
-              subprocess.run(['gh','release','upload','v1.0.0',dst,'--clobber'],check=True)
-              os.remove(dst)
-          PY
-          gh release upload v1.0.0 manifest.json SHA256SUMS.txt --clobber
-          gh release view v1.0.0 --json tagName,name,assets --jq '{tag:.tagName,name:.name,assets:(.assets|length)}'
-      - name: Commit manifest and verify Install data
+          gh release upload v1.0.0 manifest.json --repo rofiqmpi/Mason-Releases --clobber
+      - name: Verify counts
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 - <<'PY'
-          import json
-          man=json.load(open('manifest.json'))
-          assert man['launcher']['version']=='1.2.1' and man['launcher']['sha256']
-          assert len(man['apps'])==18
-          for a in man['apps']:
-              assert a['version']=='1.0.0' and a['appId'].startswith('mason.app.')
-              for k in ('win64','linux','macos'):
-                  p=a['platforms'][k]; assert p['url'].startswith('https://github.com/rofiqmpi/Mason-Releases/releases/download/v1.0.0/') and p['sizeBytes']>0 and len(p['sha256'])==64,(a['id'],k,p)
-          print('manifest Install data OK')
-          PY
-          curl -fsSI https://github.com/rofiqmpi/Mason-Releases/releases/download/v1.0.0/manifest.json | head -5
-          git config user.name 'Mason'
-          git config user.email 'rofiqmpi@users.noreply.github.com'
-          git add manifest.json
-          git diff --cached --quiet || { git commit -m 'Mason suite v1.0.0 manifest (real URLs, sizes, SHA256)'; git pull --rebase origin main; git push; }
+          set -euo pipefail
+          echo "v1.0.0 assets:"; gh api repos/rofiqmpi/Mason-Releases/releases/tags/v1.0.0 --jq '.assets|length'
+          echo "launcher assets:"; gh api repos/rofiqmpi/Mason-Releases/releases/tags/launcher-v1.2.1 --jq '.assets|length'
