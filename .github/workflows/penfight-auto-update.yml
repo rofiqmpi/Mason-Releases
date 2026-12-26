@@ -1,0 +1,106 @@
+name: PenFight auto-update
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: penfight-auto-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Check PenFight latest APK and update Mason distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work && cd work
+          curl -fsSL https://rofiqmpi.github.io/PenFight/PenFight-latest-release.apk -o PenFight-latest-release.apk
+          SHA=$(sha256sum PenFight-latest-release.apk | cut -d' ' -f1)
+          SIZE=$(stat -c%s PenFight-latest-release.apk)
+          echo "PenFight latest APK: sizeBytes=$SIZE sha256=$SHA"
+          gh release download v1.0.0 -R "$REPO" -p manifest.json -O manifest.json --clobber
+          CUR=$(python3 -c "import json; m=json.load(open('manifest.json')); g=[x for x in m.get('games',[]) if x.get('id')=='penfight'][0]; print((g.get('platforms') or {}).get('android',{}).get('sha256',''))")
+          echo "Manifest PenFight sha256: ${CUR:-<none>}"
+          if [ "$SHA" = "$CUR" ]; then
+            echo "PenFight APK unchanged; no-op."
+            exit 0
+          fi
+          VERSION=""
+          for tool in $(find "${ANDROID_HOME:-/nonexistent}" \( -name aapt2 -o -name aapt \) -type f 2>/dev/null | sort -r); do
+            VERSION=$("$tool" dump badging PenFight-latest-release.apk 2>/dev/null | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1 || true)
+            if [ -n "$VERSION" ]; then break; fi
+          done
+          if printf '%s' "$VERSION" | grep -Eq '^[0-9][0-9A-Za-z.+-]*$'; then
+            ASSET="PenFight-v${VERSION}-release.apk"
+            echo "Read versionName from APK: $VERSION"
+          else
+            VERSION=""
+            ASSET="PenFight-latest-release.apk"
+            echo "::warning::Could not read versionName from APK; keeping manifest version and using $ASSET"
+          fi
+          cp PenFight-latest-release.apk "$ASSET"
+          gh release upload v1.0.0 "$ASSET" -R "$REPO" --clobber
+          SHA="$SHA" SIZE="$SIZE" VERSION="$VERSION" ASSET="$ASSET" python3 - <<'PY'
+          import json, os
+          with open('manifest.json', encoding='utf-8') as f:
+              m = json.load(f)
+          g = [x for x in m.get('games', []) if x.get('id') == 'penfight'][0]
+          g['status'] = 'available'
+          if os.environ.get('VERSION'):
+              g['version'] = os.environ['VERSION']
+          platforms = g.get('platforms') or {}
+          platforms['android'] = {
+              'url': f"https://github.com/{os.environ['REPO']}/releases/download/v1.0.0/{os.environ['ASSET']}",
+              'sizeBytes': int(os.environ['SIZE']),
+              'sha256': os.environ['SHA'],
+          }
+          g['platforms'] = platforms
+          with open('manifest.json', 'w', encoding='utf-8') as f:
+              json.dump(m, f, indent=2, ensure_ascii=False)
+              f.write('\n')
+          print('Updated manifest PenFight entry:', json.dumps(g))
+          PY
+          gh release upload v1.0.0 manifest.json -R "$REPO" --clobber
+          python3 - <<'PY'
+          import json, os, subprocess
+          repo = os.environ['REPO']
+          lines = []
+          for tag in ('v1.0.0', 'launcher-v1.2.1'):
+              rid = subprocess.check_output(['gh', 'api', f'repos/{repo}/releases/tags/{tag}', '--jq', '.id'], text=True).strip()
+              raw = subprocess.check_output(['gh', 'api', '--paginate', f'repos/{repo}/releases/{rid}/assets?per_page=100'], text=True)
+              dec = json.JSONDecoder(); idx = 0; assets = []
+              while idx < len(raw):
+                  while idx < len(raw) and raw[idx].isspace():
+                      idx += 1
+                  if idx >= len(raw):
+                      break
+                  chunk, idx = dec.raw_decode(raw, idx)
+                  assets.extend(chunk)
+              for a in assets:
+                  digest = a.get('digest') or ''
+                  if a['name'] == 'SHA256SUMS.txt':
+                      continue
+                  if not digest.startswith('sha256:'):
+                      raise SystemExit(f"Missing sha256 digest for {tag}/{a['name']}")
+                  lines.append((a['name'], digest[7:]))
+          lines.sort(key=lambda x: x[0])
+          with open('SHA256SUMS.txt', 'w', encoding='utf-8') as f:
+              for name, sha in lines:
+                  f.write(f'{sha}  {name}\n')
+          print(f'Regenerated SHA256SUMS.txt with {len(lines)} assets')
+          PY
+          gh release upload v1.0.0 SHA256SUMS.txt -R "$REPO" --clobber
+          gh release upload launcher-v1.2.1 SHA256SUMS.txt -R "$REPO" --clobber
+          gh workflow run sync-manifest.yml -R rofiqmpi/Mason || echo "::warning::Cross-repo dispatch of rofiqmpi/Mason sync-manifest not possible with this token; Mason sync-manifest has no schedule and needs manual dispatch or a schedule."
+          echo "PenFight updated: asset=$ASSET version=${VERSION:-<kept>} sizeBytes=$SIZE sha256=$SHA"
